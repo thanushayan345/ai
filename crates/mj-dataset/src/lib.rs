@@ -13,6 +13,7 @@ pub mod dataset;
 pub mod document;
 pub mod error;
 pub mod loader;
+pub mod prepare;
 pub mod split;
 pub mod statistics;
 pub mod tokenizer;
@@ -33,6 +34,10 @@ pub use error::{MjDatasetError, Result};
 pub use loader::{
     iter_jsonl, load_documents, load_documents_with_config, load_jsonl, load_txt, visit_documents,
     JsonlDocumentIter, LoaderConfig, TextFormat,
+};
+pub use prepare::{
+    CorpusLanguageCategory, CorpusPreparationConfig, PreparedCorpus, PreparedCorpusStats,
+    PreparedDocument, ThreeWaySplit, ThreeWaySplitConfig, TokenSplitStats,
 };
 pub use split::{stable_hash, DatasetSplit, SplitConfig};
 pub use statistics::DatasetStatistics;

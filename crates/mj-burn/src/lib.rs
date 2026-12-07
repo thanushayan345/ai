@@ -4,6 +4,7 @@
 //! the development machine and on a CPU-only Android phone. No pretrained
 //! weights or network services are involved.
 
+pub mod baseline_training;
 pub mod bpb;
 pub mod components;
 pub mod error;
@@ -21,6 +22,10 @@ pub mod tokenizer;
 pub mod training;
 pub mod transformer;
 
+pub use baseline_training::{
+    resume_baseline_training, run_baseline_training, safe_checkpoint_dir, BaselineConfig,
+    BaselineRunReport,
+};
 pub use bpb::{evaluate_bits_per_byte, BitsPerByteConfig, BitsPerByteReport};
 pub use components::{
     residual, AttentionOutput, FeedForward, FeedForwardConfig, SelfAttention, SelfAttentionConfig,

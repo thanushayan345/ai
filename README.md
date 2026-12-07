@@ -5,14 +5,16 @@ Tamil-English code-switching**. It is designed to run locally on a
 Samsung Galaxy A16 (4 GB RAM, Exynos CPU) without external AI APIs, cloud
 services, or pretrained model downloads.
 
-> **Status: Part 8 — model evaluation framework.**
-> Parts 1–7B established the workspace, math, autograd, Transformer, character
+> **Status: Part 9 — real Tamil & English corpus preparation and baseline training.**
+> Parts 1–8 established the workspace, math, autograd, Transformer, character
 > and byte-level BPE tokenizers, dataset pipeline, causal LM training,
 > bits-per-byte evaluation, checkpoint metadata v2, deterministic tokenizer
-> artifact packaging, CPU inference, and CI. Part 8 adds `ModelEvaluator` and
-> `mj-burn-eval-suite` for held-out Tamil/English validation loss, perplexity,
-> bits per byte, generation throughput, and repetition/degeneracy detection. No
-> quantization or Android packaging is implemented yet.
+> artifact packaging, CPU inference, and the Model Evaluation Framework. Part 9
+> adds `PreparedCorpus` (deduplication, whitespace normalization, and 3-way
+> Train/Validation/Test splitting), `datasets/starter_ta_en.jsonl`,
+> `docs/DATASET_SOURCES.md`, and `run_baseline_training` /
+> `mj-burn-train-baseline` with safe non-overwriting checkpoints and resume
+> support. No quantization or Android packaging is implemented yet.
 
 ## Workspace layout
 
