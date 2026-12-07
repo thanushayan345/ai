@@ -1,0 +1,15 @@
+[package]
+name = "mj-pure"
+description = "MiniJarvis neural-network building blocks implemented with hand-written Rust operations."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tracing-subscriber = { workspace = true }

@@ -1,0 +1,18 @@
+[package]
+name = "mj-burn"
+description = "MiniJarvis neural-network building blocks implemented with the Burn framework."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+burn = { workspace = true }
+mj-dataset = { path = "../mj-dataset" }
+mj-tokenizer = { path = "../mj-tokenizer" }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tracing-subscriber = { workspace = true }

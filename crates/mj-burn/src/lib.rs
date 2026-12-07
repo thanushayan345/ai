@@ -1,0 +1,57 @@
+//! Burn-backed neural-network building blocks for MiniJarvis.
+//!
+//! The crate uses Burn's pure-Rust `flex` backend so the same code can run on
+//! the development machine and on a CPU-only Android phone. No pretrained
+//! weights or network services are involved.
+
+pub mod components;
+pub mod error;
+pub mod evaluation;
+pub mod experiment;
+pub mod generation;
+pub mod language_model;
+pub mod lm_training;
+pub mod model;
+pub mod normalization;
+pub mod positional;
+pub mod training;
+pub mod transformer;
+
+pub use components::{
+    residual, AttentionOutput, FeedForward, FeedForwardConfig, SelfAttention, SelfAttentionConfig,
+    TokenEmbedding, TokenEmbeddingConfig,
+};
+pub use error::{MjBurnError, Result};
+pub use evaluation::{
+    compare_evaluation_reports, evaluate_language_model_logits, perplexity_from_loss,
+    validate_disjoint_documents, EvaluationComparison, EvaluationConfig, EvaluationReport,
+    LanguageModelEvaluator,
+};
+pub use experiment::{synthetic_classification_batches, SYNTHETIC_CLASSES, SYNTHETIC_FEATURES};
+pub use language_model::{causal_language_model_loss, language_model_loss};
+pub use lm_training::{
+    load_language_model_checkpoint_model, LanguageModelCheckpointInfo,
+    LanguageModelCheckpointMetadata, LanguageModelTrainer, LanguageModelTrainerConfig,
+    LanguageModelTrainingReport, LANGUAGE_MODEL_CHECKPOINT_VERSION, LANGUAGE_MODEL_METADATA_FILE,
+    LANGUAGE_MODEL_MODEL_FILE, LANGUAGE_MODEL_OPTIMIZER_FILE,
+};
+pub use model::{Mlp, MlpConfig};
+pub use normalization::{LayerNorm, LayerNormConfig};
+pub use positional::{PositionalEncoding, PositionalEncodingConfig};
+pub use training::{
+    load_model, save_model, Batch, CheckpointInfo, Classifier, Trainer, TrainerConfig,
+    TrainingReport,
+};
+pub use transformer::{
+    LanguageModelHead, LanguageModelHeadConfig, Transformer, TransformerBlock,
+    TransformerBlockConfig, TransformerConfig,
+};
+
+/// The device used by MiniJarvis: Burn's pure-Rust CPU backend.
+pub fn cpu_device() -> burn::prelude::Device {
+    burn::prelude::Device::flex()
+}
+
+pub fn cpu_training_device() -> burn::prelude::Device {
+    cpu_device().autodiff()
+}

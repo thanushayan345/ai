@@ -1,0 +1,63 @@
+# Rust build output
+/target/
+**/target/
+*.rs.bk
+
+# Datasets: keep the directory, never commit data
+/datasets/*
+!/datasets/.gitkeep
+
+# Model weights and checkpoints: keep directories, never commit artifacts
+/checkpoints/*
+!/checkpoints/.gitkeep
+/models/*
+!/models/.gitkeep
+*.safetensors
+*.burnpack
+*.mpk
+*.pt
+*.pth
+*.onnx
+*.gguf
+*.bin
+*.weights
+*.h5
+*.ckpt
+
+# Generated tokenizer output / temporary files
+/tokenizer/tmp/
+/tokenizer/*.tmp
+
+# Generated corpus benchmark reports
+/corpus-benchmark-report.json
+/reports/
+
+# Build and native artifacts
+*.o
+*.so
+*.dylib
+*.dll
+*.a
+*.lib
+*.rlib
+*.pdb
+*.ilk
+
+# Secrets and local credentials
+.env
+.env.*
+!.env.example
+secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+credentials.json
+service-account*.json
+
+# Logs and editor/OS noise
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

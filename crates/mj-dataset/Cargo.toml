@@ -1,0 +1,13 @@
+[package]
+name = "mj-dataset"
+description = "Local corpus audit, dataset pipeline, and character/byte-BPE benchmark for MiniJarvis."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+mj-tokenizer = { path = "../mj-tokenizer" }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

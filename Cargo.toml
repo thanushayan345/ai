@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/mj-burn", "crates/mj-pure", "crates/mj-tokenizer", "crates/mj-dataset"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+authors = ["MiniJarvis contributors"]
+
+[workspace.dependencies]
+burn = { version = "0.22.1", default-features = false, features = ["std", "flex", "optim"] }
+thiserror = "2.0.21"
+serde_json = "1.0"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
