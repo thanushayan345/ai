@@ -132,7 +132,10 @@ impl LanguageModelTokenizer for ByteBpeTokenizer {
     }
 
     fn encode_with_boundaries(&self, text: &str, add_bos: bool, add_eos: bool) -> Vec<u32> {
-        self.encode_with_config(text, ByteBpeConfig::new().with_bos(add_bos).with_eos(add_eos))
+        self.encode_with_config(
+            text,
+            ByteBpeConfig::new().with_bos(add_bos).with_eos(add_eos),
+        )
     }
 
     fn decode(&self, ids: &[u32]) -> Result<String> {

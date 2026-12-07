@@ -1,13 +1,11 @@
 use crate::error::{MjBurnError, Result};
 use crate::language_model::causal_language_model_loss;
-use crate::tokenizer::{LanguageModelTokenizer, TokenizerFingerprint};
 use crate::training::{load_model, save_model};
 use crate::transformer::{Transformer, TransformerConfig};
 use burn::grad_clipping::GradientClippingConfig;
 use burn::optim::{AdamConfig, GradientsParams, ModuleOptimizer};
 use burn::prelude::*;
-use mj_dataset::{Dataset, DatasetMetadata, NextTokenBatch, TokenizerKind};
-use std::fmt::Write as _;
+use mj_dataset::{Dataset, NextTokenBatch};
 use std::path::{Path, PathBuf};
 use tracing::{debug, info};
 

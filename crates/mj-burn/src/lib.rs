@@ -4,6 +4,7 @@
 //! the development machine and on a CPU-only Android phone. No pretrained
 //! weights or network services are involved.
 
+pub mod bpb;
 pub mod components;
 pub mod error;
 pub mod evaluation;
@@ -14,9 +15,11 @@ pub mod lm_training;
 pub mod model;
 pub mod normalization;
 pub mod positional;
+pub mod tokenizer;
 pub mod training;
 pub mod transformer;
 
+pub use bpb::{evaluate_bits_per_byte, BitsPerByteConfig, BitsPerByteReport};
 pub use components::{
     residual, AttentionOutput, FeedForward, FeedForwardConfig, SelfAttention, SelfAttentionConfig,
     TokenEmbedding, TokenEmbeddingConfig,
@@ -38,6 +41,7 @@ pub use lm_training::{
 pub use model::{Mlp, MlpConfig};
 pub use normalization::{LayerNorm, LayerNormConfig};
 pub use positional::{PositionalEncoding, PositionalEncodingConfig};
+pub use tokenizer::{LanguageModelTokenizer, TokenizerFingerprint};
 pub use training::{
     load_model, save_model, Batch, CheckpointInfo, Classifier, Trainer, TrainerConfig,
     TrainingReport,

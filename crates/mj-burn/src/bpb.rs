@@ -161,7 +161,8 @@ pub fn evaluate_bits_per_byte(
                 .iter()
                 .map(|&token| token as i64)
                 .collect::<Vec<_>>();
-            let input = Tensor::<2, Int>::from_data(TensorData::new(input, [1, target_len]), &device);
+            let input =
+                Tensor::<2, Int>::from_data(TensorData::new(input, [1, target_len]), &device);
             let target =
                 Tensor::<2, Int>::from_data(TensorData::new(target, [1, target_len]), &device);
             let logits = valid_model.forward(input)?;
