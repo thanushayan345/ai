@@ -1,6 +1,8 @@
 use crate::error::{MjBurnError, Result};
 use crate::language_model::causal_language_model_loss;
-use crate::tokenizer::{LanguageModelTokenizer, TokenizerFingerprint, TokenizerIdentity};
+use crate::tokenizer::{
+    identity_from_artifact, LanguageModelTokenizer, TokenizerFingerprint, TokenizerIdentity,
+};
 use crate::training::{load_model, save_model};
 use crate::transformer::{Transformer, TransformerConfig};
 use burn::grad_clipping::GradientClippingConfig;
@@ -9,7 +11,7 @@ use burn::prelude::*;
 use mj_dataset::{
     Dataset, DatasetConfig, DatasetTokenizer, NextTokenBatch, TextDocument, TokenizerKind,
 };
-use mj_tokenizer::SpecialTokens;
+use mj_tokenizer::{LoadedTokenizer, SpecialTokens, TokenizerArtifact, TOKENIZER_ARTIFACT_FILE};
 use std::path::{Path, PathBuf};
 use tracing::{debug, info, warn};
 
@@ -23,6 +25,8 @@ pub const LANGUAGE_MODEL_LEGACY_CHECKPOINT_VERSION: u32 = 1;
 pub const LANGUAGE_MODEL_MODEL_FILE: &str = "model.bpk";
 pub const LANGUAGE_MODEL_OPTIMIZER_FILE: &str = "optimizer.bpk";
 pub const LANGUAGE_MODEL_METADATA_FILE: &str = "metadata.txt";
+pub const LANGUAGE_MODEL_TOKENIZER_DIR: &str = "tokenizer";
+pub const LANGUAGE_MODEL_TOKENIZER_ARTIFACT_FILE: &str = TOKENIZER_ARTIFACT_FILE;
 const LANGUAGE_MODEL_CHECKPOINT_HEADER: &str = "minijarvis-lm-checkpoint";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -193,6 +197,7 @@ pub struct LanguageModelTrainer {
     config: LanguageModelTrainerConfig,
     steps: usize,
     tokenizer: Option<TokenizerIdentity>,
+    tokenizer_artifact: Option<TokenizerArtifact>,
 }
 
 /// Builds a [`Dataset`] from documents using a [`LanguageModelTokenizer`].
@@ -251,6 +256,7 @@ impl LanguageModelTrainer {
             config,
             steps: 0,
             tokenizer: None,
+            tokenizer_artifact: None,
         })
     }
 
@@ -277,6 +283,7 @@ impl LanguageModelTrainer {
             )));
         }
         self.tokenizer = Some(TokenizerIdentity::of(tokenizer));
+        self.tokenizer_artifact = tokenizer.to_artifact();
         Ok(())
     }
 
@@ -440,6 +447,11 @@ impl LanguageModelTrainer {
         std::fs::write(&metadata_path, metadata.render())
             .map_err(|err| checkpoint_error("save checkpoint metadata", &metadata_path, err))?;
 
+        if let Some(artifact) = &self.tokenizer_artifact {
+            let artifact_path = checkpoint_tokenizer_artifact_path(directory);
+            artifact.save(&artifact_path)?;
+        }
+
         Ok(LanguageModelCheckpointInfo {
             steps: self.steps,
             model_bytes: file_size(&model_path)?,
@@ -478,7 +490,18 @@ impl LanguageModelTrainer {
             (_, None) => {}
         }
 
-        self.apply_checkpoint(metadata, directory)
+        let mut loaded_artifact = None;
+        let artifact_path = checkpoint_tokenizer_artifact_path(directory);
+        if artifact_path.exists() {
+            let (artifact, _) = verify_checkpoint_tokenizer_artifact(directory, &metadata)?;
+            loaded_artifact = Some(artifact);
+        }
+
+        let mut trainer = self.apply_checkpoint(metadata, directory)?;
+        if let Some(artifact) = loaded_artifact {
+            trainer.tokenizer_artifact = Some(artifact);
+        }
+        Ok(trainer)
     }
 
     /// Loads a v2 checkpoint and validates `tokenizer` against the identity
@@ -496,8 +519,36 @@ impl LanguageModelTrainer {
         if let Some(stored) = metadata.tokenizer {
             stored.validate(tokenizer)?;
         }
+        let artifact_path = checkpoint_tokenizer_artifact_path(directory);
+        if artifact_path.exists() {
+            let (artifact, _) = verify_checkpoint_tokenizer_artifact(directory, &metadata)?;
+            identity_from_artifact(&artifact).validate(tokenizer)?;
+        }
         self.bind_tokenizer(tokenizer)?;
         self.apply_checkpoint(metadata, directory)
+    }
+
+    /// Loads a v2 checkpoint together with its packaged tokenizer artifact,
+    /// validating metadata, artifact integrity, and identity before loading
+    /// model and optimizer weights.
+    pub fn load_checkpoint_with_artifact(
+        mut self,
+        directory: impl AsRef<Path>,
+    ) -> Result<(Self, LoadedTokenizer)> {
+        let directory = directory.as_ref();
+        let metadata = read_checkpoint_metadata_for(directory, LANGUAGE_MODEL_CHECKPOINT_VERSION)?;
+        verify_model_configuration(&self.model, &metadata, directory)?;
+        verify_stored_tokenizer_metadata(&metadata, directory)?;
+
+        let (artifact, loaded_tokenizer) =
+            verify_checkpoint_tokenizer_artifact(directory, &metadata)?;
+        if let Some(bound) = self.tokenizer {
+            identity_from_artifact(&artifact).ensure_matches(&bound)?;
+        }
+
+        self.bind_tokenizer(&loaded_tokenizer)?;
+        let trainer = self.apply_checkpoint(metadata, directory)?;
+        Ok((trainer, loaded_tokenizer))
     }
 
     /// Loads a legacy v1 checkpoint written before tokenizer identity was
@@ -692,6 +743,64 @@ pub fn load_language_model_checkpoint_model(
     metadata.config.validate()?;
     let model_path = directory.join(LANGUAGE_MODEL_MODEL_FILE);
     load_model(model, &model_path)
+}
+
+/// Loads and validates the serialized tokenizer artifact packaged in a v2
+/// checkpoint directory.
+pub fn load_checkpoint_tokenizer(directory: impl AsRef<Path>) -> Result<LoadedTokenizer> {
+    let directory = directory.as_ref();
+    let metadata = read_checkpoint_metadata_for(directory, LANGUAGE_MODEL_CHECKPOINT_VERSION)?;
+    verify_stored_tokenizer_metadata(&metadata, directory)?;
+    let (_, loaded_tokenizer) = verify_checkpoint_tokenizer_artifact(directory, &metadata)?;
+    Ok(loaded_tokenizer)
+}
+
+/// Loads a v2 checkpoint's model weights together with its reconstructed
+/// tokenizer artifact after verifying metadata and artifact integrity.
+pub fn load_language_model_checkpoint_with_tokenizer(
+    model: Transformer,
+    directory: impl AsRef<Path>,
+) -> Result<(Transformer, LoadedTokenizer)> {
+    let directory = directory.as_ref();
+    let metadata = read_checkpoint_metadata_for(directory, LANGUAGE_MODEL_CHECKPOINT_VERSION)?;
+    verify_model_configuration(&model, &metadata, directory)?;
+    verify_stored_tokenizer_metadata(&metadata, directory)?;
+    metadata.config.validate()?;
+    let (_, loaded_tokenizer) = verify_checkpoint_tokenizer_artifact(directory, &metadata)?;
+    let model_path = directory.join(LANGUAGE_MODEL_MODEL_FILE);
+    let model = load_model(model, &model_path)?;
+    Ok((model, loaded_tokenizer))
+}
+
+fn checkpoint_tokenizer_artifact_path(directory: &Path) -> PathBuf {
+    directory
+        .join(LANGUAGE_MODEL_TOKENIZER_DIR)
+        .join(LANGUAGE_MODEL_TOKENIZER_ARTIFACT_FILE)
+}
+
+fn verify_checkpoint_tokenizer_artifact(
+    directory: &Path,
+    metadata: &LanguageModelCheckpointMetadata,
+) -> Result<(TokenizerArtifact, LoadedTokenizer)> {
+    let artifact_path = checkpoint_tokenizer_artifact_path(directory);
+    if !artifact_path.exists() {
+        return Err(checkpoint_message(
+            "load tokenizer artifact",
+            &artifact_path,
+            "missing tokenizer artifact".into(),
+        ));
+    }
+    let artifact = TokenizerArtifact::load(&artifact_path)?;
+    let loaded_tokenizer = artifact.to_tokenizer()?;
+    let artifact_identity = identity_from_artifact(&artifact);
+    let stored = metadata.tokenizer.ok_or_else(|| {
+        MjBurnError::TokenizerMismatch(
+            "checkpoint contains a tokenizer artifact but metadata records no tokenizer identity"
+                .into(),
+        )
+    })?;
+    stored.ensure_matches(&artifact_identity)?;
+    Ok((artifact, loaded_tokenizer))
 }
 
 fn read_checkpoint_metadata_for(

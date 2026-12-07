@@ -33,16 +33,20 @@ pub use evaluation::{
 pub use experiment::{synthetic_classification_batches, SYNTHETIC_CLASSES, SYNTHETIC_FEATURES};
 pub use language_model::{causal_language_model_loss, language_model_loss};
 pub use lm_training::{
-    build_tokenized_dataset, load_language_model_checkpoint_model, LanguageModelCheckpointInfo,
+    build_tokenized_dataset, load_checkpoint_tokenizer, load_language_model_checkpoint_model,
+    load_language_model_checkpoint_with_tokenizer, LanguageModelCheckpointInfo,
     LanguageModelCheckpointMetadata, LanguageModelTrainer, LanguageModelTrainerConfig,
     LanguageModelTrainingReport, LANGUAGE_MODEL_CHECKPOINT_VERSION,
     LANGUAGE_MODEL_LEGACY_CHECKPOINT_VERSION, LANGUAGE_MODEL_METADATA_FILE,
     LANGUAGE_MODEL_MODEL_FILE, LANGUAGE_MODEL_OPTIMIZER_FILE,
+    LANGUAGE_MODEL_TOKENIZER_ARTIFACT_FILE, LANGUAGE_MODEL_TOKENIZER_DIR,
 };
 pub use model::{Mlp, MlpConfig};
 pub use normalization::{LayerNorm, LayerNormConfig};
 pub use positional::{PositionalEncoding, PositionalEncodingConfig};
-pub use tokenizer::{LanguageModelTokenizer, TokenizerFingerprint, TokenizerIdentity};
+pub use tokenizer::{
+    identity_from_artifact, LanguageModelTokenizer, TokenizerFingerprint, TokenizerIdentity,
+};
 pub use training::{
     load_model, save_model, Batch, CheckpointInfo, Classifier, Trainer, TrainerConfig,
     TrainingReport,

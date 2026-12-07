@@ -2,7 +2,11 @@ use std::fmt;
 
 use crate::error::{MjBurnError, Result};
 use mj_dataset::TokenizerKind;
-use mj_tokenizer::{ByteBpeConfig, ByteBpeTokenizer, SpecialTokens, Tokenizer, TokenizerConfig};
+use mj_tokenizer::{
+    tokenizer_fingerprint_bpe, tokenizer_fingerprint_char, ByteBpeConfig, ByteBpeTokenizer,
+    LoadedTokenizer, SpecialTokens, Tokenizer, TokenizerArtifact, TokenizerConfig,
+    TokenizerKind as ArtifactTokenizerKind,
+};
 
 /// A stable, content-derived identity for a tokenizer configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -71,6 +75,19 @@ impl TokenizerIdentity {
     }
 }
 
+/// Derives a [`TokenizerIdentity`] from a serialized [`TokenizerArtifact`].
+pub fn identity_from_artifact(artifact: &TokenizerArtifact) -> TokenizerIdentity {
+    let kind = match artifact.kind() {
+        ArtifactTokenizerKind::Character => TokenizerKind::Character,
+        ArtifactTokenizerKind::ByteBpe => TokenizerKind::ByteBpe,
+    };
+    TokenizerIdentity {
+        kind,
+        vocab_size: artifact.vocab_size(),
+        fingerprint: TokenizerFingerprint(artifact.tokenizer_fingerprint()),
+    }
+}
+
 /// Encoding contract shared by the character and byte-BPE tokenizers.
 ///
 /// Implementations must produce token ids smaller than [`vocab_size`], decode
@@ -98,6 +115,10 @@ pub trait LanguageModelTokenizer {
     fn token_byte_len(&self, id: u32) -> Result<Option<usize>>;
 
     fn fingerprint(&self) -> TokenizerFingerprint;
+
+    fn to_artifact(&self) -> Option<TokenizerArtifact> {
+        None
+    }
 }
 
 impl LanguageModelTokenizer for Tokenizer {
@@ -151,21 +172,11 @@ impl LanguageModelTokenizer for Tokenizer {
     }
 
     fn fingerprint(&self) -> TokenizerFingerprint {
-        let mut hasher = FingerprintHasher::new();
-        hasher.write_bytes(b"minijarvis-language-model-tokenizer-v1");
-        hasher.write_str(TokenizerKind::Character.as_str());
-        hasher.write_bool(self.config().add_bos);
-        hasher.write_bool(self.config().add_eos);
-        hasher.write_usize(self.vocab_size());
-        for (id, name) in self.special_tokens().entries() {
-            hasher.write_u32(id);
-            hasher.write_str(name);
-        }
-        for (id, character) in self.vocabulary().char_entries() {
-            hasher.write_u32(id);
-            hasher.write_u32(character as u32);
-        }
-        TokenizerFingerprint(hasher.finish())
+        TokenizerFingerprint(tokenizer_fingerprint_char(self))
+    }
+
+    fn to_artifact(&self) -> Option<TokenizerArtifact> {
+        Some(TokenizerArtifact::from_character(self))
     }
 }
 
@@ -219,60 +230,103 @@ impl LanguageModelTokenizer for ByteBpeTokenizer {
     }
 
     fn fingerprint(&self) -> TokenizerFingerprint {
-        let mut hasher = FingerprintHasher::new();
-        hasher.write_bytes(b"minijarvis-language-model-tokenizer-v1");
-        hasher.write_str(TokenizerKind::ByteBpe.as_str());
-        hasher.write_bool(self.config().add_bos);
-        hasher.write_bool(self.config().add_eos);
-        hasher.write_usize(self.vocab_size());
-        for (id, name) in self.special_tokens().entries() {
-            hasher.write_u32(id);
-            hasher.write_str(name);
-        }
-        for rule in self.merges() {
-            hasher.write_u32(rule.left);
-            hasher.write_u32(rule.right);
-            hasher.write_u32(rule.merged);
-        }
-        TokenizerFingerprint(hasher.finish())
+        TokenizerFingerprint(tokenizer_fingerprint_bpe(self))
+    }
+
+    fn to_artifact(&self) -> Option<TokenizerArtifact> {
+        Some(TokenizerArtifact::from_byte_bpe(self))
     }
 }
 
-struct FingerprintHasher(u64);
-
-impl FingerprintHasher {
-    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const PRIME: u64 = 0x0000_0100_0000_01b3;
-
-    fn new() -> Self {
-        Self(Self::OFFSET_BASIS)
-    }
-
-    fn write_bytes(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.0 ^= u64::from(*byte);
-            self.0 = self.0.wrapping_mul(Self::PRIME);
+impl LanguageModelTokenizer for LoadedTokenizer {
+    fn kind(&self) -> TokenizerKind {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => LanguageModelTokenizer::kind(tokenizer),
+            LoadedTokenizer::ByteBpe(tokenizer) => LanguageModelTokenizer::kind(tokenizer),
         }
     }
 
-    fn write_u32(&mut self, value: u32) {
-        self.write_bytes(&value.to_le_bytes());
+    fn vocab_size(&self) -> usize {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => LanguageModelTokenizer::vocab_size(tokenizer),
+            LoadedTokenizer::ByteBpe(tokenizer) => LanguageModelTokenizer::vocab_size(tokenizer),
+        }
     }
 
-    fn write_usize(&mut self, value: usize) {
-        self.write_bytes(&(value as u64).to_le_bytes());
+    fn encode(&self, text: &str) -> Vec<u32> {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => {
+                LanguageModelTokenizer::encode(tokenizer, text)
+            }
+            LoadedTokenizer::ByteBpe(tokenizer) => LanguageModelTokenizer::encode(tokenizer, text),
+        }
     }
 
-    fn write_bool(&mut self, value: bool) {
-        self.write_bytes(&[u8::from(value)]);
+    fn encode_with_boundaries(&self, text: &str, add_bos: bool, add_eos: bool) -> Vec<u32> {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => {
+                LanguageModelTokenizer::encode_with_boundaries(tokenizer, text, add_bos, add_eos)
+            }
+            LoadedTokenizer::ByteBpe(tokenizer) => {
+                LanguageModelTokenizer::encode_with_boundaries(tokenizer, text, add_bos, add_eos)
+            }
+        }
     }
 
-    fn write_str(&mut self, value: &str) {
-        self.write_usize(value.len());
-        self.write_bytes(value.as_bytes());
+    fn decode(&self, ids: &[u32]) -> Result<String> {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => LanguageModelTokenizer::decode(tokenizer, ids),
+            LoadedTokenizer::ByteBpe(tokenizer) => LanguageModelTokenizer::decode(tokenizer, ids),
+        }
     }
 
-    fn finish(self) -> u64 {
-        self.0
+    fn special_tokens(&self) -> SpecialTokens {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => {
+                LanguageModelTokenizer::special_tokens(tokenizer)
+            }
+            LoadedTokenizer::ByteBpe(tokenizer) => {
+                LanguageModelTokenizer::special_tokens(tokenizer)
+            }
+        }
+    }
+
+    fn add_bos(&self) -> bool {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => LanguageModelTokenizer::add_bos(tokenizer),
+            LoadedTokenizer::ByteBpe(tokenizer) => LanguageModelTokenizer::add_bos(tokenizer),
+        }
+    }
+
+    fn add_eos(&self) -> bool {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => LanguageModelTokenizer::add_eos(tokenizer),
+            LoadedTokenizer::ByteBpe(tokenizer) => LanguageModelTokenizer::add_eos(tokenizer),
+        }
+    }
+
+    fn token_byte_len(&self, id: u32) -> Result<Option<usize>> {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => {
+                LanguageModelTokenizer::token_byte_len(tokenizer, id)
+            }
+            LoadedTokenizer::ByteBpe(tokenizer) => {
+                LanguageModelTokenizer::token_byte_len(tokenizer, id)
+            }
+        }
+    }
+
+    fn fingerprint(&self) -> TokenizerFingerprint {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => LanguageModelTokenizer::fingerprint(tokenizer),
+            LoadedTokenizer::ByteBpe(tokenizer) => LanguageModelTokenizer::fingerprint(tokenizer),
+        }
+    }
+
+    fn to_artifact(&self) -> Option<TokenizerArtifact> {
+        match self {
+            LoadedTokenizer::Character(tokenizer) => tokenizer.to_artifact(),
+            LoadedTokenizer::ByteBpe(tokenizer) => tokenizer.to_artifact(),
+        }
     }
 }

@@ -131,6 +131,44 @@ impl Vocabulary {
         }
     }
 
+    pub fn from_char_entries(entries: impl IntoIterator<Item = (u32, char)>) -> Result<Self> {
+        let special_tokens = SpecialTokens::default();
+        let mut by_id = BTreeMap::new();
+        let mut seen_chars = BTreeSet::new();
+        for (id, character) in entries {
+            if by_id.insert(id, character).is_some() {
+                return Err(MjTokenizerError::InvalidArtifact {
+                    message: format!("duplicate character token id {id}"),
+                });
+            }
+            if !seen_chars.insert(character) {
+                return Err(MjTokenizerError::InvalidArtifact {
+                    message: format!("duplicate character U+{:04X}", character as u32),
+                });
+            }
+        }
+        let vocab_size = special_tokens.count() + by_id.len();
+        let mut id_to_char = vec![None; vocab_size];
+        let mut char_to_id = BTreeMap::new();
+        for (offset, (id, character)) in by_id.into_iter().enumerate() {
+            let expected_id = special_tokens.count() as u32 + offset as u32;
+            if id != expected_id {
+                return Err(MjTokenizerError::InvalidArtifact {
+                    message: format!(
+                        "character token ids must be contiguous from {expected_id}, got {id}"
+                    ),
+                });
+            }
+            id_to_char[id as usize] = Some(character);
+            char_to_id.insert(character, id);
+        }
+        Ok(Self {
+            char_to_id,
+            id_to_char,
+            special_tokens,
+        })
+    }
+
     pub fn len(&self) -> usize {
         self.id_to_char.len()
     }

@@ -5,14 +5,14 @@ Tamil-English code-switching**. It is designed to run locally on a
 Samsung Galaxy A16 (4 GB RAM, Exynos CPU) without external AI APIs, cloud
 services, or pretrained model downloads.
 
-> **Status: Part 6E — tokenizer-aware training and checkpoint validation.**
-> Parts 1–6D established the workspace, math, autograd, Transformer, character
-> tokenizer, dataset pipeline, causal LM training, evaluation, byte-level BPE,
-> BPE-backed dataset construction, and bits-per-byte evaluation. Part 6E records
-> tokenizer identity in checkpoint metadata v2, adds tokenizer-aware training, a
-> reproducible character-vs-BPE evaluation example, a pinned Rust toolchain and
-> a CI gate. No assistant runtime, quantization, or Android packaging is
-> implemented yet.
+> **Status: Part 7A — deterministic tokenizer artifact serialization and checkpoint packaging.**
+> Parts 1–6E established the workspace, math, autograd, Transformer, character
+> and byte-level BPE tokenizers, dataset pipeline, causal LM training,
+> bits-per-byte evaluation, checkpoint metadata v2, and CI. Part 7A adds
+> versioned, checksummed, atomic tokenizer artifact serialization in
+> `mj-tokenizer` and packages `tokenizer/artifact.txt` into tokenizer-aware
+> `mj-burn` checkpoints for exact tokenizer reconstruction. No assistant
+> runtime, quantization, or Android packaging is implemented yet.
 
 ## Workspace layout
 

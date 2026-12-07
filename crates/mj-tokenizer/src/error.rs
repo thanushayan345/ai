@@ -20,6 +20,15 @@ pub enum MjTokenizerError {
         message: String,
     },
 
+    #[error("unsupported tokenizer artifact version {version}, expected {expected}")]
+    UnsupportedArtifactVersion { version: u32, expected: u32 },
+
+    #[error("corrupted tokenizer artifact: {message}")]
+    CorruptedArtifact { message: String },
+
+    #[error("invalid tokenizer artifact: {message}")]
+    InvalidArtifact { message: String },
+
     #[error("token id {id} is outside vocabulary size {vocab_size}")]
     InvalidTokenId { id: u32, vocab_size: usize },
 
