@@ -757,6 +757,14 @@ pub fn load_checkpoint_tokenizer(directory: impl AsRef<Path>) -> Result<LoadedTo
 
 /// Loads a v2 checkpoint's model weights together with its reconstructed
 /// tokenizer artifact after verifying metadata and artifact integrity.
+/// Reads and validates the metadata file from a language-model checkpoint directory.
+pub fn read_language_model_checkpoint_metadata(
+    directory: impl AsRef<Path>,
+) -> Result<LanguageModelCheckpointMetadata> {
+    let directory = directory.as_ref();
+    read_checkpoint_metadata(&directory.join(LANGUAGE_MODEL_METADATA_FILE))
+}
+
 pub fn load_language_model_checkpoint_with_tokenizer(
     model: Transformer,
     directory: impl AsRef<Path>,

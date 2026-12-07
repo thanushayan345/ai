@@ -10,6 +10,7 @@ pub mod error;
 pub mod evaluation;
 pub mod experiment;
 pub mod generation;
+pub mod inference;
 pub mod language_model;
 pub mod lm_training;
 pub mod model;
@@ -31,12 +32,15 @@ pub use evaluation::{
     LanguageModelEvaluator,
 };
 pub use experiment::{synthetic_classification_batches, SYNTHETIC_CLASSES, SYNTHETIC_FEATURES};
+pub use inference::{
+    GenerationConfig, GenerationOutput, GenerationStats, LanguageModelInference, SamplingStrategy,
+};
 pub use language_model::{causal_language_model_loss, language_model_loss};
 pub use lm_training::{
     build_tokenized_dataset, load_checkpoint_tokenizer, load_language_model_checkpoint_model,
-    load_language_model_checkpoint_with_tokenizer, LanguageModelCheckpointInfo,
-    LanguageModelCheckpointMetadata, LanguageModelTrainer, LanguageModelTrainerConfig,
-    LanguageModelTrainingReport, LANGUAGE_MODEL_CHECKPOINT_VERSION,
+    load_language_model_checkpoint_with_tokenizer, read_language_model_checkpoint_metadata,
+    LanguageModelCheckpointInfo, LanguageModelCheckpointMetadata, LanguageModelTrainer,
+    LanguageModelTrainerConfig, LanguageModelTrainingReport, LANGUAGE_MODEL_CHECKPOINT_VERSION,
     LANGUAGE_MODEL_LEGACY_CHECKPOINT_VERSION, LANGUAGE_MODEL_METADATA_FILE,
     LANGUAGE_MODEL_MODEL_FILE, LANGUAGE_MODEL_OPTIMIZER_FILE,
     LANGUAGE_MODEL_TOKENIZER_ARTIFACT_FILE, LANGUAGE_MODEL_TOKENIZER_DIR,

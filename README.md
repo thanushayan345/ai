@@ -5,14 +5,14 @@ Tamil-English code-switching**. It is designed to run locally on a
 Samsung Galaxy A16 (4 GB RAM, Exynos CPU) without external AI APIs, cloud
 services, or pretrained model downloads.
 
-> **Status: Part 7A — deterministic tokenizer artifact serialization and checkpoint packaging.**
-> Parts 1–6E established the workspace, math, autograd, Transformer, character
+> **Status: Part 7B — CPU autoregressive inference engine and text generation.**
+> Parts 1–7A established the workspace, math, autograd, Transformer, character
 > and byte-level BPE tokenizers, dataset pipeline, causal LM training,
-> bits-per-byte evaluation, checkpoint metadata v2, and CI. Part 7A adds
-> versioned, checksummed, atomic tokenizer artifact serialization in
-> `mj-tokenizer` and packages `tokenizer/artifact.txt` into tokenizer-aware
-> `mj-burn` checkpoints for exact tokenizer reconstruction. No assistant
-> runtime, quantization, or Android packaging is implemented yet.
+> bits-per-byte evaluation, checkpoint metadata v2, deterministic tokenizer
+> artifact packaging, and CI. Part 7B adds `LanguageModelInference` (greedy,
+> temperature, and seeded top-k generation) and `mj-burn-generate` CLI example
+> loading v2 checkpoints with their exact tokenizer artifact. No quantization or
+> Android packaging is implemented yet.
 
 ## Workspace layout
 
