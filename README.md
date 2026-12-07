@@ -5,14 +5,14 @@ Tamil-English code-switching**. It is designed to run locally on a
 Samsung Galaxy A16 (4 GB RAM, Exynos CPU) without external AI APIs, cloud
 services, or pretrained model downloads.
 
-> **Status: Part 7B — CPU autoregressive inference engine and text generation.**
-> Parts 1–7A established the workspace, math, autograd, Transformer, character
+> **Status: Part 8 — model evaluation framework.**
+> Parts 1–7B established the workspace, math, autograd, Transformer, character
 > and byte-level BPE tokenizers, dataset pipeline, causal LM training,
 > bits-per-byte evaluation, checkpoint metadata v2, deterministic tokenizer
-> artifact packaging, and CI. Part 7B adds `LanguageModelInference` (greedy,
-> temperature, and seeded top-k generation) and `mj-burn-generate` CLI example
-> loading v2 checkpoints with their exact tokenizer artifact. No quantization or
-> Android packaging is implemented yet.
+> artifact packaging, CPU inference, and CI. Part 8 adds `ModelEvaluator` and
+> `mj-burn-eval-suite` for held-out Tamil/English validation loss, perplexity,
+> bits per byte, generation throughput, and repetition/degeneracy detection. No
+> quantization or Android packaging is implemented yet.
 
 ## Workspace layout
 

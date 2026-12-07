@@ -14,6 +14,7 @@ pub mod inference;
 pub mod language_model;
 pub mod lm_training;
 pub mod model;
+pub mod model_evaluation;
 pub mod normalization;
 pub mod positional;
 pub mod tokenizer;
@@ -46,6 +47,11 @@ pub use lm_training::{
     LANGUAGE_MODEL_TOKENIZER_ARTIFACT_FILE, LANGUAGE_MODEL_TOKENIZER_DIR,
 };
 pub use model::{Mlp, MlpConfig};
+pub use model_evaluation::{
+    analyze_repetition, EvaluationPrompt, GenerationEvalSummary, ModelEvaluationConfig,
+    ModelEvaluationReport, ModelEvaluator, PromptGenerationEval, RepetitionConfig,
+    RepetitionMetrics, SubsetEvaluationReport,
+};
 pub use normalization::{LayerNorm, LayerNormConfig};
 pub use positional::{PositionalEncoding, PositionalEncodingConfig};
 pub use tokenizer::{
