@@ -41,6 +41,9 @@ pub enum MjBurnError {
         message: String,
     },
 
+    #[error("checkpoint tokenizer mismatch: {0}")]
+    TokenizerMismatch(String),
+
     #[error("failed to read tensor data: {0}")]
     TensorData(String),
 

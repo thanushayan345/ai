@@ -1,18 +1,29 @@
 use crate::error::{MjBurnError, Result};
 use crate::language_model::causal_language_model_loss;
+use crate::tokenizer::{LanguageModelTokenizer, TokenizerFingerprint, TokenizerIdentity};
 use crate::training::{load_model, save_model};
 use crate::transformer::{Transformer, TransformerConfig};
 use burn::grad_clipping::GradientClippingConfig;
 use burn::optim::{AdamConfig, GradientsParams, ModuleOptimizer};
 use burn::prelude::*;
-use mj_dataset::{Dataset, NextTokenBatch};
+use mj_dataset::{
+    Dataset, DatasetConfig, DatasetTokenizer, NextTokenBatch, TextDocument, TokenizerKind,
+};
+use mj_tokenizer::SpecialTokens;
 use std::path::{Path, PathBuf};
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
-pub const LANGUAGE_MODEL_CHECKPOINT_VERSION: u32 = 1;
+/// Current checkpoint format. Version 2 records the tokenizer identity.
+pub const LANGUAGE_MODEL_CHECKPOINT_VERSION: u32 = 2;
+/// Legacy checkpoint format written by MiniJarvis Parts 5C and 6C.
+///
+/// Version 1 metadata has no tokenizer section and must be loaded through
+/// [`LanguageModelTrainer::load_legacy_checkpoint`].
+pub const LANGUAGE_MODEL_LEGACY_CHECKPOINT_VERSION: u32 = 1;
 pub const LANGUAGE_MODEL_MODEL_FILE: &str = "model.bpk";
 pub const LANGUAGE_MODEL_OPTIMIZER_FILE: &str = "optimizer.bpk";
 pub const LANGUAGE_MODEL_METADATA_FILE: &str = "metadata.txt";
+const LANGUAGE_MODEL_CHECKPOINT_HEADER: &str = "minijarvis-lm-checkpoint";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LanguageModelTrainerConfig {
@@ -97,6 +108,10 @@ pub struct LanguageModelCheckpointMetadata {
     pub steps: usize,
     pub config: LanguageModelTrainerConfig,
     pub model: TransformerConfig,
+    /// `None` for legacy v1 checkpoints and for v2 checkpoints saved by a
+    /// trainer that was never bound to a tokenizer. `None` is explicit: it is
+    /// never interpreted as a tokenizer identity.
+    pub tokenizer: Option<TokenizerIdentity>,
 }
 
 impl LanguageModelCheckpointMetadata {
@@ -106,8 +121,8 @@ impl LanguageModelCheckpointMetadata {
             .grad_clip_norm
             .map(|value| value.to_string())
             .unwrap_or_else(|| "none".to_string());
-        format!(
-            "minijarvis-lm-checkpoint {}\nsteps {}\nepochs {}\nlearning_rate {}\ngrad_clip_norm {}\nbatch_size {}\nmodel_vocab_size {}\nmodel_d_model {}\nmodel_n_layers {}\nmodel_n_heads {}\nmodel_d_ff {}\nmodel_max_seq_len {}\nmodel_dropout {}\n",
+        let mut metadata = format!(
+            "{LANGUAGE_MODEL_CHECKPOINT_HEADER} {}\nsteps {}\nepochs {}\nlearning_rate {}\ngrad_clip_norm {}\nbatch_size {}\nmodel_vocab_size {}\nmodel_d_model {}\nmodel_n_layers {}\nmodel_n_heads {}\nmodel_d_ff {}\nmodel_max_seq_len {}\nmodel_dropout {}\n",
             self.format_version,
             self.steps,
             self.config.epochs,
@@ -121,7 +136,17 @@ impl LanguageModelCheckpointMetadata {
             self.model.d_ff,
             self.model.max_seq_len,
             self.model.dropout,
-        )
+        );
+        match self.tokenizer {
+            Some(tokenizer) => metadata.push_str(&format!(
+                "tokenizer_kind {}\ntokenizer_vocab_size {}\ntokenizer_fingerprint {}\n",
+                tokenizer.kind.as_str(),
+                tokenizer.vocab_size,
+                tokenizer.fingerprint,
+            )),
+            None => metadata.push_str("tokenizer_kind none\n"),
+        }
+        metadata
     }
 }
 
@@ -131,11 +156,78 @@ struct PreparedBatch {
     token_count: usize,
 }
 
+/// Adapts the Burn-side tokenizer contract to the dataset-side contract.
+struct DatasetTokenizerAdapter<'a> {
+    tokenizer: &'a dyn LanguageModelTokenizer,
+}
+
+impl DatasetTokenizer for DatasetTokenizerAdapter<'_> {
+    fn kind(&self) -> TokenizerKind {
+        self.tokenizer.kind()
+    }
+
+    fn vocab_size(&self) -> usize {
+        self.tokenizer.vocab_size()
+    }
+
+    fn encode(&self, text: &str) -> Vec<u32> {
+        self.tokenizer.encode(text)
+    }
+
+    fn special_tokens(&self) -> SpecialTokens {
+        self.tokenizer.special_tokens()
+    }
+
+    fn add_bos(&self) -> bool {
+        self.tokenizer.add_bos()
+    }
+
+    fn add_eos(&self) -> bool {
+        self.tokenizer.add_eos()
+    }
+}
+
 pub struct LanguageModelTrainer {
     model: Transformer,
     optimizer: ModuleOptimizer,
     config: LanguageModelTrainerConfig,
     steps: usize,
+    tokenizer: Option<TokenizerIdentity>,
+}
+
+/// Builds a [`Dataset`] from documents using a [`LanguageModelTokenizer`].
+///
+/// This is the dataset-building half of
+/// [`LanguageModelTrainer::fit_tokenized`], exposed for callers that need the
+/// token ids (statistics, custom batching) before training.
+pub fn build_tokenized_dataset(
+    tokenizer: &dyn LanguageModelTokenizer,
+    documents: &[TextDocument],
+    config: &DatasetConfig,
+) -> Result<Dataset> {
+    let adapter = DatasetTokenizerAdapter { tokenizer };
+    let dataset =
+        Dataset::from_documents_with_tokenizer(documents.iter().cloned(), &adapter, config)?;
+    let metadata = dataset.metadata();
+
+    if metadata.tokenizer_kind != tokenizer.kind()
+        || metadata.tokenizer_vocab_size != tokenizer.vocab_size()
+    {
+        return Err(MjBurnError::InvalidConfig(format!(
+            "dataset tokenizer {} (vocabulary {}) does not match tokenizer {} (vocabulary {})",
+            metadata.tokenizer_kind.as_str(),
+            metadata.tokenizer_vocab_size,
+            tokenizer.kind().as_str(),
+            tokenizer.vocab_size()
+        )));
+    }
+    if metadata.add_bos != tokenizer.add_bos() || metadata.add_eos != tokenizer.add_eos() {
+        return Err(MjBurnError::InvalidConfig(
+            "dataset boundary configuration does not match tokenizer configuration".into(),
+        ));
+    }
+
+    Ok(dataset)
 }
 
 impl LanguageModelTrainer {
@@ -158,7 +250,34 @@ impl LanguageModelTrainer {
             optimizer: adam.init(),
             config,
             steps: 0,
+            tokenizer: None,
         })
+    }
+
+    /// Binds a tokenizer to this trainer so checkpoints can record its identity.
+    ///
+    /// The tokenizer vocabulary must match the model vocabulary. Binding does
+    /// not train or mutate the tokenizer.
+    pub fn with_tokenizer(mut self, tokenizer: &dyn LanguageModelTokenizer) -> Result<Self> {
+        self.bind_tokenizer(tokenizer)?;
+        Ok(self)
+    }
+
+    /// Records the tokenizer identity used by this trainer, if one is bound.
+    pub fn tokenizer_identity(&self) -> Option<TokenizerIdentity> {
+        self.tokenizer
+    }
+
+    fn bind_tokenizer(&mut self, tokenizer: &dyn LanguageModelTokenizer) -> Result<()> {
+        if tokenizer.vocab_size() != self.model.vocab_size() {
+            return Err(MjBurnError::InvalidConfig(format!(
+                "tokenizer vocabulary size {} does not match model vocabulary size {}",
+                tokenizer.vocab_size(),
+                self.model.vocab_size()
+            )));
+        }
+        self.tokenizer = Some(TokenizerIdentity::of(tokenizer));
+        Ok(())
     }
 
     pub fn config(&self) -> LanguageModelTrainerConfig {
@@ -198,6 +317,22 @@ impl LanguageModelTrainer {
         let train = dataset.train_batches(self.config.batch_size)?;
         let validation = dataset.validation_batches(self.config.batch_size)?;
         self.fit_with_validation(&train, &validation)
+    }
+
+    /// Builds a dataset with `tokenizer` and runs the normal training loop.
+    ///
+    /// Token ids come from the tokenizer's own `encode`, so its BOS/EOS
+    /// configuration is preserved. The tokenizer vocabulary must match the
+    /// model vocabulary; the bound identity is recorded for later checkpoints.
+    pub fn fit_tokenized(
+        &mut self,
+        tokenizer: &dyn LanguageModelTokenizer,
+        documents: &[TextDocument],
+        dataset_config: &DatasetConfig,
+    ) -> Result<LanguageModelTrainingReport> {
+        let dataset = build_tokenized_dataset(tokenizer, documents, dataset_config)?;
+        self.bind_tokenizer(tokenizer)?;
+        self.fit_dataset(&dataset)
     }
 
     pub fn fit_with_validation(
@@ -300,6 +435,7 @@ impl LanguageModelTrainer {
             steps: self.steps,
             config: self.config,
             model: self.model.config(),
+            tokenizer: self.tokenizer,
         };
         std::fs::write(&metadata_path, metadata.render())
             .map_err(|err| checkpoint_error("save checkpoint metadata", &metadata_path, err))?;
@@ -312,9 +448,89 @@ impl LanguageModelTrainer {
         })
     }
 
-    pub fn load_checkpoint(mut self, directory: impl AsRef<Path>) -> Result<Self> {
+    /// Loads a v2 checkpoint.
+    ///
+    /// If the checkpoint records a tokenizer identity, this trainer must have
+    /// one bound with [`LanguageModelTrainer::with_tokenizer`]; otherwise the
+    /// load fails instead of guessing. A v2 checkpoint written without an
+    /// identity is accepted, but no identity is invented. Legacy v1 checkpoints
+    /// must be loaded with [`LanguageModelTrainer::load_legacy_checkpoint`].
+    pub fn load_checkpoint(self, directory: impl AsRef<Path>) -> Result<Self> {
         let directory = directory.as_ref();
-        let metadata = read_validated_checkpoint_metadata(&self.model, directory)?;
+        let metadata = read_checkpoint_metadata_for(directory, LANGUAGE_MODEL_CHECKPOINT_VERSION)?;
+        verify_model_configuration(&self.model, &metadata, directory)?;
+        verify_stored_tokenizer_metadata(&metadata, directory)?;
+
+        match (self.tokenizer, metadata.tokenizer) {
+            (Some(bound), Some(stored)) => stored.ensure_matches(&bound)?,
+            (None, Some(stored)) => {
+                return Err(checkpoint_message(
+                    "load checkpoint",
+                    &directory.join(LANGUAGE_MODEL_METADATA_FILE),
+                    format!(
+                        "checkpoint records tokenizer {} (vocabulary {}, fingerprint {}); bind the matching tokenizer with with_tokenizer or use load_checkpoint_with_tokenizer",
+                        stored.kind.as_str(),
+                        stored.vocab_size,
+                        stored.fingerprint
+                    ),
+                ));
+            }
+            (_, None) => {}
+        }
+
+        self.apply_checkpoint(metadata, directory)
+    }
+
+    /// Loads a v2 checkpoint and validates `tokenizer` against the identity
+    /// recorded in the checkpoint (kind, vocabulary size and fingerprint).
+    pub fn load_checkpoint_with_tokenizer(
+        mut self,
+        directory: impl AsRef<Path>,
+        tokenizer: &dyn LanguageModelTokenizer,
+    ) -> Result<Self> {
+        let directory = directory.as_ref();
+        let metadata = read_checkpoint_metadata_for(directory, LANGUAGE_MODEL_CHECKPOINT_VERSION)?;
+        verify_model_configuration(&self.model, &metadata, directory)?;
+        verify_stored_tokenizer_metadata(&metadata, directory)?;
+
+        if let Some(stored) = metadata.tokenizer {
+            stored.validate(tokenizer)?;
+        }
+        self.bind_tokenizer(tokenizer)?;
+        self.apply_checkpoint(metadata, directory)
+    }
+
+    /// Loads a legacy v1 checkpoint written before tokenizer identity was
+    /// recorded.
+    ///
+    /// Version 1 metadata contains no tokenizer section, so its identity cannot
+    /// be verified. The caller must name the tokenizer explicitly; only the
+    /// vocabulary size is checked. Re-saving the loaded trainer writes v2
+    /// metadata with the supplied identity, migrating the checkpoint.
+    pub fn load_legacy_checkpoint(
+        mut self,
+        directory: impl AsRef<Path>,
+        tokenizer: &dyn LanguageModelTokenizer,
+    ) -> Result<Self> {
+        let directory = directory.as_ref();
+        let metadata =
+            read_checkpoint_metadata_for(directory, LANGUAGE_MODEL_LEGACY_CHECKPOINT_VERSION)?;
+        verify_model_configuration(&self.model, &metadata, directory)?;
+        self.bind_tokenizer(tokenizer)?;
+        warn!(
+            path = %directory.display(),
+            tokenizer = tokenizer.kind().as_str(),
+            fingerprint = %tokenizer.fingerprint(),
+            "loading legacy v1 checkpoint without a recorded tokenizer fingerprint"
+        );
+        self.apply_checkpoint(metadata, directory)
+    }
+
+    fn apply_checkpoint(
+        mut self,
+        metadata: LanguageModelCheckpointMetadata,
+        directory: &Path,
+    ) -> Result<Self> {
         metadata.config.validate()?;
 
         let model_path = directory.join(LANGUAGE_MODEL_MODEL_FILE);
@@ -331,6 +547,9 @@ impl LanguageModelTrainer {
             .map_err(|err| checkpoint_error("load optimizer", &optimizer_path, err))?;
         self.config = metadata.config;
         self.steps = metadata.steps;
+        if let Some(identity) = metadata.tokenizer {
+            self.tokenizer = Some(identity);
+        }
 
         info!(
             steps = self.steps,
@@ -455,33 +674,61 @@ impl LanguageModelTrainer {
     }
 }
 
+/// Loads the transformer weights from a v1 or v2 checkpoint.
+///
+/// This function only restores weights and validates the transformer
+/// configuration. It deliberately performs no tokenizer validation because it
+/// has no tokenizer argument; callers that need tokenizer validation should use
+/// [`LanguageModelTrainer::load_checkpoint_with_tokenizer`]. Tokenizer weights
+/// and vocabulary are not part of the model payload.
 pub fn load_language_model_checkpoint_model(
     model: Transformer,
     directory: impl AsRef<Path>,
 ) -> Result<Transformer> {
-    let metadata = read_validated_checkpoint_metadata(&model, directory.as_ref())?;
+    let directory = directory.as_ref();
+    let metadata = read_checkpoint_metadata(&directory.join(LANGUAGE_MODEL_METADATA_FILE))?;
+    verify_model_configuration(&model, &metadata, directory)?;
+    verify_stored_tokenizer_metadata(&metadata, directory)?;
     metadata.config.validate()?;
-    let model_path = directory.as_ref().join(LANGUAGE_MODEL_MODEL_FILE);
+    let model_path = directory.join(LANGUAGE_MODEL_MODEL_FILE);
     load_model(model, &model_path)
 }
 
-fn read_validated_checkpoint_metadata(
-    model: &Transformer,
+fn read_checkpoint_metadata_for(
     directory: &Path,
+    expected_version: u32,
 ) -> Result<LanguageModelCheckpointMetadata> {
     let metadata_path = directory.join(LANGUAGE_MODEL_METADATA_FILE);
     let metadata = read_checkpoint_metadata(&metadata_path)?;
-
-    if metadata.format_version != LANGUAGE_MODEL_CHECKPOINT_VERSION {
+    if metadata.format_version != expected_version {
+        let hint = if expected_version == LANGUAGE_MODEL_CHECKPOINT_VERSION
+            && metadata.format_version == LANGUAGE_MODEL_LEGACY_CHECKPOINT_VERSION
+        {
+            "; legacy v1 checkpoints must be loaded with load_legacy_checkpoint"
+        } else if expected_version == LANGUAGE_MODEL_LEGACY_CHECKPOINT_VERSION
+            && metadata.format_version == LANGUAGE_MODEL_CHECKPOINT_VERSION
+        {
+            "; this checkpoint is v2, use load_checkpoint or load_checkpoint_with_tokenizer"
+        } else {
+            ""
+        };
         return Err(checkpoint_message(
             "load checkpoint metadata",
             &metadata_path,
             format!(
-                "unsupported checkpoint version {}, expected {}",
-                metadata.format_version, LANGUAGE_MODEL_CHECKPOINT_VERSION
+                "checkpoint version {} cannot be loaded here, expected {}{}",
+                metadata.format_version, expected_version, hint
             ),
         ));
     }
+    Ok(metadata)
+}
+
+fn verify_model_configuration(
+    model: &Transformer,
+    metadata: &LanguageModelCheckpointMetadata,
+    _directory: &Path,
+) -> Result<()> {
     if metadata.model != model.config() {
         return Err(MjBurnError::InvalidConfig(format!(
             "checkpoint transformer configuration {:?} does not match model configuration {:?}",
@@ -489,8 +736,26 @@ fn read_validated_checkpoint_metadata(
             model.config()
         )));
     }
+    Ok(())
+}
 
-    Ok(metadata)
+fn verify_stored_tokenizer_metadata(
+    metadata: &LanguageModelCheckpointMetadata,
+    directory: &Path,
+) -> Result<()> {
+    if let Some(stored) = metadata.tokenizer {
+        if stored.vocab_size != metadata.model.vocab_size {
+            return Err(checkpoint_message(
+                "load checkpoint metadata",
+                &directory.join(LANGUAGE_MODEL_METADATA_FILE),
+                format!(
+                    "checkpoint tokenizer vocabulary size {} does not match checkpoint model vocabulary size {}",
+                    stored.vocab_size, metadata.model.vocab_size
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn read_checkpoint_metadata(path: &Path) -> Result<LanguageModelCheckpointMetadata> {
@@ -501,7 +766,8 @@ fn read_checkpoint_metadata(path: &Path) -> Result<LanguageModelCheckpointMetada
         checkpoint_message("parse checkpoint metadata", path, "missing header".into())
     })?;
     let format_version = header
-        .strip_prefix("minijarvis-lm-checkpoint ")
+        .strip_prefix(LANGUAGE_MODEL_CHECKPOINT_HEADER)
+        .map(str::trim_start)
         .and_then(|value| value.parse::<u32>().ok())
         .ok_or_else(|| {
             checkpoint_message(
@@ -510,6 +776,19 @@ fn read_checkpoint_metadata(path: &Path) -> Result<LanguageModelCheckpointMetada
                 format!("invalid header {header:?}"),
             )
         })?;
+    if !matches!(
+        format_version,
+        LANGUAGE_MODEL_LEGACY_CHECKPOINT_VERSION | LANGUAGE_MODEL_CHECKPOINT_VERSION
+    ) {
+        return Err(checkpoint_message(
+            "parse checkpoint metadata",
+            path,
+            format!(
+                "unsupported checkpoint version {format_version}, expected {} or {}",
+                LANGUAGE_MODEL_LEGACY_CHECKPOINT_VERSION, LANGUAGE_MODEL_CHECKPOINT_VERSION
+            ),
+        ));
+    }
 
     let mut fields = std::collections::BTreeMap::new();
     for line in lines {
@@ -523,7 +802,13 @@ fn read_checkpoint_metadata(path: &Path) -> Result<LanguageModelCheckpointMetada
                 format!("invalid line {line:?}"),
             )
         })?;
-        fields.insert(key.to_string(), value.to_string());
+        if fields.insert(key.to_string(), value.to_string()).is_some() {
+            return Err(checkpoint_message(
+                "parse checkpoint metadata",
+                path,
+                format!("duplicate field {key}"),
+            ));
+        }
     }
 
     let steps = parse_usize(&fields, "steps", path)?;
@@ -541,6 +826,21 @@ fn read_checkpoint_metadata(path: &Path) -> Result<LanguageModelCheckpointMetada
     )
     .with_dropout(parse_f64(&fields, "model_dropout", path)?);
 
+    let tokenizer = match format_version {
+        LANGUAGE_MODEL_LEGACY_CHECKPOINT_VERSION => {
+            if fields.keys().any(|key| key.starts_with("tokenizer_")) {
+                return Err(checkpoint_message(
+                    "parse checkpoint metadata",
+                    path,
+                    "legacy v1 metadata must not contain tokenizer fields".into(),
+                ));
+            }
+            None
+        }
+        LANGUAGE_MODEL_CHECKPOINT_VERSION => parse_tokenizer_identity(&fields, path)?,
+        _ => unreachable!("checkpoint version was validated above"),
+    };
+
     Ok(LanguageModelCheckpointMetadata {
         format_version,
         steps,
@@ -551,7 +851,74 @@ fn read_checkpoint_metadata(path: &Path) -> Result<LanguageModelCheckpointMetada
             batch_size,
         },
         model,
+        tokenizer,
     })
+}
+
+fn parse_tokenizer_identity(
+    fields: &std::collections::BTreeMap<String, String>,
+    path: &Path,
+) -> Result<Option<TokenizerIdentity>> {
+    let kind = fields
+        .get("tokenizer_kind")
+        .ok_or_else(|| missing_field(path, "tokenizer_kind"))?;
+    if kind == "none" {
+        if fields.contains_key("tokenizer_vocab_size")
+            || fields.contains_key("tokenizer_fingerprint")
+        {
+            return Err(checkpoint_message(
+                "parse checkpoint metadata",
+                path,
+                "tokenizer_kind none must not include tokenizer_vocab_size or tokenizer_fingerprint"
+                    .into(),
+            ));
+        }
+        return Ok(None);
+    }
+
+    let kind = match kind.as_str() {
+        "character" => TokenizerKind::Character,
+        "byte_bpe" => TokenizerKind::ByteBpe,
+        other => {
+            return Err(checkpoint_message(
+                "parse checkpoint metadata",
+                path,
+                format!("invalid tokenizer_kind {other:?}"),
+            ));
+        }
+    };
+    let vocab_size = parse_usize(fields, "tokenizer_vocab_size", path)?;
+    let fingerprint = parse_fingerprint(fields, path)?;
+    Ok(Some(TokenizerIdentity {
+        kind,
+        vocab_size,
+        fingerprint,
+    }))
+}
+
+fn parse_fingerprint(
+    fields: &std::collections::BTreeMap<String, String>,
+    path: &Path,
+) -> Result<TokenizerFingerprint> {
+    let value = fields
+        .get("tokenizer_fingerprint")
+        .ok_or_else(|| missing_field(path, "tokenizer_fingerprint"))?;
+    if value.len() != 16 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(checkpoint_message(
+            "parse checkpoint metadata",
+            path,
+            format!("invalid tokenizer_fingerprint {value:?}, expected 16 hexadecimal digits"),
+        ));
+    }
+    u64::from_str_radix(value, 16)
+        .map(TokenizerFingerprint)
+        .map_err(|err| {
+            checkpoint_message(
+                "parse checkpoint metadata",
+                path,
+                format!("invalid tokenizer_fingerprint {value:?}: {err}"),
+            )
+        })
 }
 
 fn parse_usize(

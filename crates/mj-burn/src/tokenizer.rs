@@ -20,6 +20,57 @@ impl fmt::Display for TokenizerFingerprint {
     }
 }
 
+/// Identity of a tokenizer, recorded in language-model checkpoints.
+///
+/// The fingerprint is content-derived, so two tokenizers with the same kind and
+/// vocabulary size but different characters or merge rules are distinguishable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TokenizerIdentity {
+    pub kind: TokenizerKind,
+    pub vocab_size: usize,
+    pub fingerprint: TokenizerFingerprint,
+}
+
+impl TokenizerIdentity {
+    pub fn of(tokenizer: &dyn LanguageModelTokenizer) -> Self {
+        Self {
+            kind: tokenizer.kind(),
+            vocab_size: tokenizer.vocab_size(),
+            fingerprint: tokenizer.fingerprint(),
+        }
+    }
+
+    /// Checks kind, vocabulary size and fingerprint against another identity.
+    ///
+    /// Kind is checked first because a character tokenizer and a byte-BPE
+    /// tokenizer can, in principle, share a vocabulary size.
+    pub fn ensure_matches(&self, other: &Self) -> Result<()> {
+        if self.kind != other.kind {
+            return Err(MjBurnError::TokenizerMismatch(format!(
+                "tokenizer kind {} does not match checkpoint kind {}",
+                other.kind, self.kind
+            )));
+        }
+        if self.vocab_size != other.vocab_size {
+            return Err(MjBurnError::TokenizerMismatch(format!(
+                "tokenizer vocabulary size {} does not match checkpoint vocabulary size {}",
+                other.vocab_size, self.vocab_size
+            )));
+        }
+        if self.fingerprint != other.fingerprint {
+            return Err(MjBurnError::TokenizerMismatch(format!(
+                "tokenizer fingerprint {} does not match checkpoint fingerprint {}",
+                other.fingerprint, self.fingerprint
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self, tokenizer: &dyn LanguageModelTokenizer) -> Result<()> {
+        self.ensure_matches(&Self::of(tokenizer))
+    }
+}
+
 /// Encoding contract shared by the character and byte-BPE tokenizers.
 ///
 /// Implementations must produce token ids smaller than [`vocab_size`], decode

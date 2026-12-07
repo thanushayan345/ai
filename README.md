@@ -5,13 +5,13 @@ Tamil-English code-switching**. It is designed to run locally on a
 Samsung Galaxy A16 (4 GB RAM, Exynos CPU) without external AI APIs, cloud
 services, or pretrained model downloads.
 
-> **Status: Part 6C — corpus preparation and tokenizer benchmarking.** Parts
-> 1–6B established the workspace, math, autograd, Transformer, character
+> **Status: Part 6E — tokenizer-aware training and checkpoint validation.**
+> Parts 1–6D established the workspace, math, autograd, Transformer, character
 > tokenizer, dataset pipeline, causal LM training, evaluation, byte-level BPE,
-> and BPE-backed dataset construction. Part 6C adds local corpus auditing,
-> duplicate-aware leakage-safe splits, and a reproducible character-vs-BPE
-> benchmark with a versioned JSON report. No language model is trained on BPE in
-> this phase, and no assistant runtime, quantization, or Android packaging is
+> BPE-backed dataset construction, and bits-per-byte evaluation. Part 6E records
+> tokenizer identity in checkpoint metadata v2, adds tokenizer-aware training, a
+> reproducible character-vs-BPE evaluation example, a pinned Rust toolchain and
+> a CI gate. No assistant runtime, quantization, or Android packaging is
 > implemented yet.
 
 ## Workspace layout
