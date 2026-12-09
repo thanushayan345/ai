@@ -7,6 +7,9 @@ license.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 
+[features]
+cuda = ["burn/cuda"]
+
 [dependencies]
 burn = { workspace = true }
 mj-dataset = { path = "../mj-dataset" }

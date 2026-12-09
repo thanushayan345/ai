@@ -1,9 +1,9 @@
 //! Burn-backed neural-network building blocks for MiniJarvis.
 //!
-//! The crate uses Burn's pure-Rust `flex` backend so the same code can run on
-//! the development machine and on a CPU-only Android phone. No pretrained
-//! weights or network services are involved.
+//! Burn's pure-Rust Flex backend is the default for CPU development and Android.
+//! Enable the `cuda` feature to explicitly select an NVIDIA GPU.
 
+mod backend;
 pub mod baseline_training;
 pub mod bpb;
 pub mod components;
@@ -22,6 +22,7 @@ pub mod tokenizer;
 pub mod training;
 pub mod transformer;
 
+pub use backend::{device_for_kind, training_device_for_kind, BackendKind, BackendUnavailable};
 pub use baseline_training::{
     resume_baseline_training, run_baseline_training, safe_checkpoint_dir, BaselineConfig,
     BaselineRunReport,
