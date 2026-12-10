@@ -20,12 +20,13 @@ pub mod normalization;
 pub mod positional;
 pub mod tokenizer;
 pub mod training;
+pub mod training_run;
 pub mod transformer;
 
 pub use backend::{device_for_kind, training_device_for_kind, BackendKind, BackendUnavailable};
 pub use baseline_training::{
-    resume_baseline_training, run_baseline_training, safe_checkpoint_dir, BaselineConfig,
-    BaselineRunReport,
+    resume_baseline_training, resume_baseline_training_on_device, run_baseline_training,
+    run_baseline_training_on_device, safe_checkpoint_dir, BaselineConfig, BaselineRunReport,
 };
 pub use bpb::{evaluate_bits_per_byte, BitsPerByteConfig, BitsPerByteReport};
 pub use components::{

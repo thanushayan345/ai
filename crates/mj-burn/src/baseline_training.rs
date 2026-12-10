@@ -1,3 +1,4 @@
+use burn::prelude::{Device, Module};
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
 
@@ -196,6 +197,23 @@ pub fn run_baseline_training(
     checkpoint_base_dir: impl AsRef<Path>,
     run_name: &str,
 ) -> Result<BaselineRunReport> {
+    run_baseline_training_on_device(
+        corpus,
+        config,
+        checkpoint_base_dir,
+        run_name,
+        &cpu_training_device(),
+    )
+}
+
+/// Runs the baseline workflow on the selected training device.
+pub fn run_baseline_training_on_device(
+    corpus: &PreparedCorpus,
+    config: &BaselineConfig,
+    checkpoint_base_dir: impl AsRef<Path>,
+    run_name: &str,
+    device: &Device,
+) -> Result<BaselineRunReport> {
     config.validate()?;
 
     let train_docs = corpus.documents_for(ThreeWaySplit::Train);
@@ -203,27 +221,7 @@ pub fn run_baseline_training(
         return Err(MjBurnError::EmptyDataset);
     }
 
-    let train_texts: Vec<&str> = train_docs.iter().map(TextDocument::text).collect();
-    let tokenizer = match config.tokenizer_kind {
-        TokenizerKind::ByteBpe => {
-            let bpe = ByteBpeTokenizer::train_with_config(
-                train_texts,
-                BpeTrainConfig::new(config.vocab_size)
-                    .with_min_pair_frequency(config.min_pair_frequency),
-                ByteBpeConfig::new().with_bos(true).with_eos(true),
-            )?;
-            LoadedTokenizer::ByteBpe(bpe)
-        }
-        TokenizerKind::Character => {
-            let ch = Tokenizer::build_from_texts_with_config(
-                train_texts,
-                TokenizerConfig::new().with_bos(true).with_eos(true),
-            );
-            LoadedTokenizer::Character(ch)
-        }
-    };
-
-    let device = cpu_training_device();
+    let tokenizer = train_tokenizer(config, &train_docs)?;
     device.seed(config.seed);
     let model_cfg = TransformerConfig::new(
         tokenizer.vocab_size(),
@@ -234,7 +232,7 @@ pub fn run_baseline_training(
         config.sequence_length,
     )
     .with_dropout(0.0);
-    let model = Transformer::new(model_cfg, &device)?;
+    let model = Transformer::new(model_cfg, device)?;
 
     let trainer_cfg = LanguageModelTrainerConfig::new(1, config.learning_rate)
         .with_batch_size(config.batch_size)
@@ -261,13 +259,31 @@ pub fn resume_baseline_training(
     checkpoint_base_dir: impl AsRef<Path>,
     run_name: &str,
 ) -> Result<BaselineRunReport> {
+    resume_baseline_training_on_device(
+        existing_checkpoint_dir,
+        corpus,
+        config,
+        checkpoint_base_dir,
+        run_name,
+        &cpu_training_device(),
+    )
+}
+
+/// Restores the baseline model and optimizer on the selected training device.
+pub fn resume_baseline_training_on_device(
+    existing_checkpoint_dir: impl AsRef<Path>,
+    corpus: &PreparedCorpus,
+    config: &BaselineConfig,
+    checkpoint_base_dir: impl AsRef<Path>,
+    run_name: &str,
+    device: &Device,
+) -> Result<BaselineRunReport> {
     config.validate()?;
     let existing_dir = existing_checkpoint_dir.as_ref();
     let metadata = read_language_model_checkpoint_metadata(existing_dir)?;
 
-    let device = cpu_training_device();
     device.seed(config.seed);
-    let model = Transformer::new(metadata.model, &device)?;
+    let model = Transformer::new(metadata.model, device)?;
     let trainer_cfg = LanguageModelTrainerConfig::new(1, config.learning_rate)
         .with_batch_size(config.batch_size)
         .with_grad_clip_norm_opt(config.grad_clip_norm);
@@ -351,7 +367,13 @@ fn execute_training_and_eval(
     trainer.save_checkpoint(&checkpoint_dir)?;
 
     // Verify saved checkpoint integrity and evaluate on held-out Test (or Validation fallback).
-    let evaluator = ModelEvaluator::from_checkpoint(&checkpoint_dir)?;
+    let device = trainer
+        .model()
+        .devices()
+        .into_iter()
+        .next()
+        .ok_or_else(|| MjBurnError::InvalidConfig("trained model has no device".into()))?;
+    let evaluator = ModelEvaluator::from_checkpoint_on_device(&checkpoint_dir, &device)?;
     let mut eval_tamil =
         corpus.documents_for_language(ThreeWaySplit::Test, CorpusLanguageCategory::TamilOnly);
     let mut eval_english =
@@ -420,7 +442,34 @@ fn execute_training_and_eval(
     })
 }
 
-fn encode_batches(
+pub(crate) fn train_tokenizer(
+    config: &BaselineConfig,
+    train_docs: &[TextDocument],
+) -> Result<LoadedTokenizer> {
+    let train_texts: Vec<&str> = train_docs.iter().map(TextDocument::text).collect();
+    let tokenizer = match config.tokenizer_kind {
+        TokenizerKind::ByteBpe => {
+            let bpe = ByteBpeTokenizer::train_with_config(
+                train_texts,
+                BpeTrainConfig::new(config.vocab_size)
+                    .with_min_pair_frequency(config.min_pair_frequency),
+                ByteBpeConfig::new().with_bos(true).with_eos(true),
+            )?;
+            LoadedTokenizer::ByteBpe(bpe)
+        }
+        TokenizerKind::Character => {
+            let ch = Tokenizer::build_from_texts_with_config(
+                train_texts,
+                TokenizerConfig::new().with_bos(true).with_eos(true),
+            );
+            LoadedTokenizer::Character(ch)
+        }
+    };
+
+    Ok(tokenizer)
+}
+
+pub(crate) fn encode_batches(
     tokenizer: &LoadedTokenizer,
     docs: &[TextDocument],
     seq_len: usize,

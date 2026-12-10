@@ -142,7 +142,7 @@ pub struct GenerationOutput {
     pub stats: GenerationStats,
 }
 
-/// CPU-only autoregressive inference engine backed by a validated checkpoint.
+/// Autoregressive inference engine backed by a validated checkpoint.
 #[derive(Clone, Debug)]
 pub struct LanguageModelInference {
     model: Transformer,
@@ -154,10 +154,14 @@ impl LanguageModelInference {
     /// Loads a v2 checkpoint directory, reconstructs and verifies its
     /// tokenizer artifact, and loads the Transformer weights in inference mode.
     pub fn load(checkpoint_dir: impl AsRef<Path>) -> Result<Self> {
+        Self::load_on_device(checkpoint_dir, &cpu_device())
+    }
+
+    /// Loads and validates a checkpoint on the caller's inference device.
+    pub fn load_on_device(checkpoint_dir: impl AsRef<Path>, device: &Device) -> Result<Self> {
         let checkpoint_dir = checkpoint_dir.as_ref();
         let metadata = read_language_model_checkpoint_metadata(checkpoint_dir)?;
-        let device = cpu_device();
-        let model = Transformer::new(metadata.model, &device)?;
+        let model = Transformer::new(metadata.model, &device.clone().without_autodiff())?;
         let (model, tokenizer) =
             load_language_model_checkpoint_with_tokenizer(model, checkpoint_dir)?;
         Self::from_parts(model, tokenizer)
@@ -222,12 +226,10 @@ impl LanguageModelInference {
     pub fn next_token_logits(&self, token_ids: &[u32]) -> Result<Vec<f32>> {
         self.validate_token_ids(token_ids)?;
 
-        let device = self
-            .model
-            .devices()
-            .into_iter()
-            .next()
-            .unwrap_or_else(cpu_device);
+        let device =
+            self.model.devices().into_iter().next().ok_or_else(|| {
+                MjBurnError::InvalidConfig("inference model has no device".into())
+            })?;
         let seq_len = token_ids.len();
         let data: Vec<i64> = token_ids.iter().map(|&id| i64::from(id)).collect();
         let input = Tensor::<1, Int>::from_ints(data.as_slice(), &device).reshape([1, seq_len]);

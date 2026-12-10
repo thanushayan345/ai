@@ -695,11 +695,22 @@ impl LanguageModelTrainer {
         Ok(prepared)
     }
 
+    pub(crate) fn train_batch(&mut self, batch: &NextTokenBatch) -> Result<(f64, usize)> {
+        let batches = self.prepare_batches(std::slice::from_ref(batch))?;
+        self.train_prepared_batch(&batches[0])
+    }
+
     fn train_prepared_batch(&mut self, batch: &PreparedBatch) -> Result<(f64, usize)> {
         let model = self.model.clone();
         let logits = model.forward(batch.input.clone())?;
         let loss = causal_language_model_loss(logits, batch.target.clone())?;
         let loss_value = loss.clone().into_scalar::<f32>() as f64;
+
+        if !loss_value.is_finite() {
+            return Err(MjBurnError::NonFinite {
+                context: "language-model training loss",
+            });
+        }
 
         let grads = GradientsParams::from_grads(loss.backward(), &model);
         self.model = self.optimizer.step(self.config.learning_rate, model, grads);

@@ -382,6 +382,14 @@ impl ModelEvaluator {
         Ok(Self { inference })
     }
 
+    /// Loads a validated checkpoint on the caller's inference device.
+    pub fn from_checkpoint_on_device(
+        checkpoint_dir: impl AsRef<Path>,
+        device: &burn::prelude::Device,
+    ) -> Result<Self> {
+        LanguageModelInference::load_on_device(checkpoint_dir, device).map(Self::from_inference)
+    }
+
     /// Creates an evaluator from an existing [`LanguageModelInference`] instance.
     pub fn from_inference(inference: LanguageModelInference) -> Self {
         Self { inference }
@@ -441,6 +449,23 @@ impl ModelEvaluator {
             overall,
             generation,
         })
+    }
+
+    /// Evaluates one supplied corpus and optional generation prompts.
+    pub fn evaluate_documents(
+        &self,
+        documents: &[TextDocument],
+        prompts: &[EvaluationPrompt],
+        config: &ModelEvaluationConfig,
+    ) -> Result<(SubsetEvaluationReport, Option<GenerationEvalSummary>)> {
+        config.validate()?;
+        let overall = self.evaluate_subset("overall", documents, config)?;
+        let generation = if prompts.is_empty() || config.max_new_tokens == 0 {
+            None
+        } else {
+            Some(self.evaluate_generation(prompts, config)?)
+        };
+        Ok((overall, generation))
     }
 
     fn evaluate_subset(

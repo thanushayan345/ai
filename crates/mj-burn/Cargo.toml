@@ -16,6 +16,8 @@ mj-dataset = { path = "../mj-dataset" }
 mj-tokenizer = { path = "../mj-tokenizer" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tracing-subscriber = { workspace = true }
