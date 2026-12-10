@@ -36,14 +36,21 @@
 
 Instabox reported 7.8 GiB total RAM. Before validation, 483 MiB was in use and 5.1 GiB disk space was available. After validation, 740 MiB was in use and 3.7 GiB disk space was available. These are host snapshots. Peak build RAM and isolated build disk use were unmeasured.
 
-## CUDA runtime and Part 11 handoff
+## CUDA runtime validation on Colab Tesla T4
 
-CUDA runtime status: **NOT VERIFIED**. The GPU smoke test requires an NVIDIA GPU with compatible CUDA runtime libraries. No full language-model training was run.
-
-On a T4 with the pinned Rust toolchain, capture `nvidia-smi` and the output of:
+CUDA runtime status: **VERIFIED for the smoke test** at commit `422075c808f2eec566fb313ac000b38cac6cf0f7`. The previously unverified runtime step was executed on a Colab NVIDIA Tesla T4 (15360 MiB VRAM, driver 580.82.07, CUDA toolkit 13.0) with Rust and Cargo 1.99.0 and Burn 0.22.1.
 
 ```bash
-MJ_CUDA_DEVICE=0 CARGO_BUILD_JOBS=2 cargo test --locked -p mj-burn --features cuda --test cuda_smoke -- --ignored --nocapture
+cd /content/ai
+MJ_CUDA_DEVICE=0 CARGO_BUILD_JOBS=2 \
+  cargo test --locked -p mj-burn --features cuda --test cuda_smoke \
+  -- --ignored --nocapture
 ```
 
-Use the GPU results to confirm allocation, kernels, optimizer execution, checkpoint restoration and token generation before relying on CUDA for Part 11. Preserve the CPU validation path and budget memory and disk for the intended training workload.
+The cold CUDA build finished in 8 minutes 46 seconds. The smoke test finished in 19.48 seconds with 1 passed, 0 failed, 0 ignored and exit code 0 on `Device<Cube(Cuda(Cuda(0)))>`. It exercised CUDA device selection and synchronization, tensor allocation, matmul, reverse-mode autodiff, Transformer forward, one Adam optimizer step, checkpoint save/restore and greedy token generation.
+
+This proves the CUDA execution path works for the small smoke fixture. It does not measure GPU utilization, peak VRAM, peak system RAM, throughput, sustained load, larger models or multi-GPU behavior. No full language-model training was run. Details, evidence provenance and limitations are recorded in `PART10-CUDA-RUNTIME-VALIDATION-REPORT.md`.
+
+## Part 11 handoff
+
+The runtime path needed for Part 11 is now available: select CUDA explicitly with `BackendKind::Cuda(0)` while keeping `BackendKind::Cpu` as the default. Part 11 should capture `nvidia-smi`, peak VRAM, peak host RAM and tokens per second on its own workload instead of reusing the smoke-test timings. Start with a small subset and short sequences, scale the batch only while memory headroom remains, and keep the existing CPU validation path and checkpoints intact. Part 11 and Part 12 were not started.
