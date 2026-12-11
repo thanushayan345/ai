@@ -1,6 +1,6 @@
 # Part 12C.2 Colab runbook
 
-On the Tesla T4 runtime, obtain the development branch and record the exact revision.
+On the Tesla T4 runtime, obtain the development branch and record the exact revision. The infrastructure passed the VPS workflow at source revision `da193037ce9593178d0f2ec0733d5f2137d51b7b`.
 
 ```bash
 git clone --branch development/pre-training https://github.com/thanushayan345/ai.git
