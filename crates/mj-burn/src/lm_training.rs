@@ -1,7 +1,7 @@
 use crate::error::{MjBurnError, Result};
 use crate::language_model::causal_language_model_loss;
 use crate::tokenizer::{
-    LanguageModelTokenizer, TokenizerFingerprint, TokenizerIdentity, identity_from_artifact,
+    identity_from_artifact, LanguageModelTokenizer, TokenizerFingerprint, TokenizerIdentity,
 };
 use crate::training::{load_model, save_model};
 use crate::transformer::{Transformer, TransformerConfig};
@@ -11,7 +11,7 @@ use burn::prelude::*;
 use mj_dataset::{
     Dataset, DatasetConfig, DatasetTokenizer, NextTokenBatch, TextDocument, TokenizerKind,
 };
-use mj_tokenizer::{LoadedTokenizer, SpecialTokens, TOKENIZER_ARTIFACT_FILE, TokenizerArtifact};
+use mj_tokenizer::{LoadedTokenizer, SpecialTokens, TokenizerArtifact, TOKENIZER_ARTIFACT_FILE};
 use std::path::{Path, PathBuf};
 use tracing::{debug, info, warn};
 

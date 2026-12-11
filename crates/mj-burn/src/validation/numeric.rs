@@ -94,12 +94,10 @@ mod tests {
         assert!(compare("", &a, &b, 0.002, 0.002).unwrap().passed);
         assert_eq!(compare("", &a, &b, 0., 0.002).unwrap().outside, 1);
         assert_eq!(compare("", &a, &b, 0.002, 0.).unwrap().outside, 1);
-        assert!(
-            compare("", &arr(&[0.]), &arr(&[1.]), 0., 0.)
-                .unwrap()
-                .max_relative
-                .is_none()
-        );
+        assert!(compare("", &arr(&[0.]), &arr(&[1.]), 0., 0.)
+            .unwrap()
+            .max_relative
+            .is_none());
     }
     #[test]
     fn rejects_invalid() {

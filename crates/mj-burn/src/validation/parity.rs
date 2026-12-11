@@ -1,6 +1,7 @@
 use super::{
-    Result, fixture,
-    numeric::{Array, compare},
+    fixture,
+    numeric::{compare, Array},
+    Result,
 };
 use crate::*;
 use burn::{
@@ -9,7 +10,7 @@ use burn::{
     prelude::*,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     fs,

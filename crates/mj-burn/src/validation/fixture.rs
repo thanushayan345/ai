@@ -3,7 +3,7 @@ use crate::{baseline_training::train_tokenizer, *};
 use mj_dataset::{
     CorpusPreparationConfig, NextTokenBatch, PreparedCorpus, TextDocument, ThreeWaySplit,
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 pub fn config() -> BaselineConfig {

@@ -1,4 +1,4 @@
-use mj_burn::validation::{Result, fixture, parity};
+use mj_burn::validation::{fixture, parity, Result};
 use std::path::Path;
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();

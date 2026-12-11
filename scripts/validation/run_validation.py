@@ -44,8 +44,14 @@ class Context:
         require(ROOT not in self.root.parents and self.root != ROOT, "choose an evidence directory outside the checkout")
         self.root.mkdir(parents=True, exist_ok=True)
         self.revision = git("rev-parse", "HEAD")
+        self.verify_source()
         self.tools = {}
         self.out = None
+
+    def verify_source(self):
+        require(git("rev-parse", "HEAD") == self.revision, "source revision changed during validation")
+        require(not git("status", "--porcelain", "--untracked-files=all"),
+                "validation requires a clean checkout so evidence matches the recorded source")
 
     def command(self, args, *, env=None, expected_error=None):
         args = list(map(str, args))
@@ -173,8 +179,18 @@ def summarize(ctx):
             record = ctx.record(stage)
             cases.append(dict(name=stage, kind=stage, mandatory=True, status="PASS",
                               report=record["directory"] + "/result.json"))
+            directory = ctx.root / record["directory"]
+            patterns = {
+                "cpu-reference": ("parity.json",),
+                "cuda-parity": ("parity.json",),
+                "resume": ("*/report.json",),
+                "portability": ("*/*-comparison.json",),
+            }
+            for pattern in patterns.get(stage, ()):
+                for report in sorted(directory.glob(pattern)):
+                    cases.append(dict(name=f"{stage}:{report.relative_to(directory)}", kind=stage,
+                                      mandatory=True, report=str(report.relative_to(ctx.root)), status="PASS"))
             if stage == "benchmarks":
-                directory = ctx.root / record["directory"]
                 for filename, kind in [("benchmark.json", "benchmark"), ("resource-summary.json", "resources")]:
                     for report in sorted(directory.glob("*/" + filename)):
                         cases.append(dict(name=report.parent.name, kind=kind, mandatory=True,
@@ -182,7 +198,7 @@ def summarize(ctx):
         except (OSError, KeyError, ValueError) as error:
             path = ctx.record_path(stage)
             cases.append(dict(name=stage, kind=stage, mandatory=True,
-                              status="FAIL" if path.exists() else "NOT_RUN", detail=str(error)))
+                              status="FAIL" if path.exists() else "NOT_RUN", reason=str(error)))
     if ctx.mode == "cpu":
         for stage in ("resume", "portability", "unicode", "early-stopping", "benchmarks"):
             cases.append(dict(name="cuda-" + stage, kind=stage, mandatory=True, status="NOT_RUN"))
@@ -213,6 +229,7 @@ def main():
     with (ctx.root / ".runner.lock").open("a") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         for stage in STAGES if args.stage == "all" else [args.stage]:
+            ctx.verify_source()
             if stage == "summarize":
                 summarize(ctx)
                 continue
@@ -238,6 +255,7 @@ def main():
                           directory=ctx.out.name, status="FAIL", exit_status=1)
             try:
                 result = execute(ctx, stage, fixture)
+                ctx.verify_source()
                 result["source_revision"] = ctx.revision
                 result["run_id"] = ctx.root.name
                 write(ctx.out / "result.json", result)

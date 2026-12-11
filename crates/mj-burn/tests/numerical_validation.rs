@@ -1,6 +1,6 @@
 use mj_burn::{
-    BackendKind,
     validation::{fixture, parity},
+    BackendKind,
 };
 use std::{
     fs,

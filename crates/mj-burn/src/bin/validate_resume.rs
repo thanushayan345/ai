@@ -1,9 +1,9 @@
 use mj_burn::{
     training_device_for_kind,
-    training_run::{TrainingControls, TrainingRun, train_on_device},
-    validation::{Result, fixture, parity},
+    training_run::{train_on_device, TrainingControls, TrainingRun},
+    validation::{fixture, parity, Result},
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{fs, path::Path};
 
 fn main() -> Result<()> {
