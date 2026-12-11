@@ -1,7 +1,7 @@
 use crate::error::{MjBurnError, Result};
 use crate::language_model::causal_language_model_loss;
 use crate::tokenizer::{
-    identity_from_artifact, LanguageModelTokenizer, TokenizerFingerprint, TokenizerIdentity,
+    LanguageModelTokenizer, TokenizerFingerprint, TokenizerIdentity, identity_from_artifact,
 };
 use crate::training::{load_model, save_model};
 use crate::transformer::{Transformer, TransformerConfig};
@@ -11,7 +11,7 @@ use burn::prelude::*;
 use mj_dataset::{
     Dataset, DatasetConfig, DatasetTokenizer, NextTokenBatch, TextDocument, TokenizerKind,
 };
-use mj_tokenizer::{LoadedTokenizer, SpecialTokens, TokenizerArtifact, TOKENIZER_ARTIFACT_FILE};
+use mj_tokenizer::{LoadedTokenizer, SpecialTokens, TOKENIZER_ARTIFACT_FILE, TokenizerArtifact};
 use std::path::{Path, PathBuf};
 use tracing::{debug, info, warn};
 
@@ -693,6 +693,10 @@ impl LanguageModelTrainer {
         }
 
         Ok(prepared)
+    }
+
+    pub(crate) fn validation_optimizer(&self) -> &ModuleOptimizer {
+        &self.optimizer
     }
 
     pub fn train_batch(&mut self, batch: &NextTokenBatch) -> Result<(f64, usize)> {
