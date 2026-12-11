@@ -3808,10 +3808,12 @@ name = "mj-burn"
 version = "0.1.0"
 dependencies = [
  "burn",
+ "burn-pack",
  "mj-dataset",
  "mj-tokenizer",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",

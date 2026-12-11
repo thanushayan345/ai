@@ -22,6 +22,7 @@ pub mod tokenizer;
 pub mod training;
 pub mod training_run;
 pub mod transformer;
+pub mod validation;
 
 pub use backend::{device_for_kind, training_device_for_kind, BackendKind, BackendUnavailable};
 pub use baseline_training::{

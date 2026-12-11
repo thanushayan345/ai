@@ -695,7 +695,7 @@ impl LanguageModelTrainer {
         Ok(prepared)
     }
 
-    pub(crate) fn train_batch(&mut self, batch: &NextTokenBatch) -> Result<(f64, usize)> {
+    pub fn train_batch(&mut self, batch: &NextTokenBatch) -> Result<(f64, usize)> {
         let batches = self.prepare_batches(std::slice::from_ref(batch))?;
         self.train_prepared_batch(&batches[0])
     }
