@@ -717,9 +717,15 @@ impl LanguageModelTrainer {
         }
 
         let grads = GradientsParams::from_grads(loss.backward(), &model);
+        self.apply_training_gradients(model, grads);
+        Ok((loss_value, batch.token_count))
+    }
+
+    // The validation harness observes the same gradients it passes to this
+    // step. A second backward pass can give different FP32 reductions.
+    pub(crate) fn apply_training_gradients(&mut self, model: Transformer, grads: GradientsParams) {
         self.model = self.optimizer.step(self.config.learning_rate, model, grads);
         self.steps += 1;
-        Ok((loss_value, batch.token_count))
     }
 
     fn evaluate_prepared(&self, batches: &[PreparedBatch]) -> Result<f64> {
