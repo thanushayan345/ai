@@ -41,7 +41,7 @@ def evaluate(ctx, backend, fixture, checkpoint, output, *extra, expected_error=N
 
 
 def snapshot(ctx, backend, fixture, output, checkpoint=None):
-    args = ["snapshot", fixture, backend, ctx.index, output]
+    args = ["snapshot", fixture, backend, ctx.device_index(backend), output]
     if checkpoint is not None:
         args.append(checkpoint)
     ctx.binary("validate_parity", backend, *args)
