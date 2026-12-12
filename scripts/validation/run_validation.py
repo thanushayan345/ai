@@ -20,6 +20,7 @@ ROOT = SCRIPTS.parents[1]
 POLICY_VERSION = 1
 REPAIR_STAGES = ("strict-history", "adam-reference", "adam-isolation", "adam-first-step",
                  "updated-forward", "adam-multistep", "adam-negative")
+REPAIR_REQUIRED = (*REPAIR_STAGES, "resume")
 NO_FIXTURE = {"environment", "cpu-reference", "early-stopping", "strict-history",
               "adam-reference", "adam-negative"}
 STAGES = ("environment", "cpu-reference", "cuda-parity", *REPAIR_STAGES, "resume",
@@ -243,16 +244,21 @@ def run_repaired(ctx, stage, fixture):
     if stage == "adam-reference":
         ctx.cpu_test("--lib", "validation::adam_reference")
     elif stage == "adam-isolation":
+        literal = out / "literal-oracle.json"
+        ctx.cli("validate_adam_isolation", "cpu", "--output", literal)
+        for backend in ctx.backends:
+            ctx.cli("validate_adam_isolation", backend, "--gradients", literal, "--compare", literal,
+                    "--output", out / f"{backend}-literal-replay.json")
         scenarios = [("cpu", fixture.parent / "reference.json")]
         if ctx.mode == "gpu":
             strict = ctx.record("cuda-parity", strict_diagnostic=True)
             scenarios.append(("cuda", ctx.root / strict["directory"] / "candidate.json"))
         for origin, raw in scenarios:
-            first = out / f"{origin}-oracle.json"
+            first = out / f"{origin}-snapshot-oracle.json"
             ctx.cli("validate_adam_isolation", origin, "--snapshot", raw, "--output", first)
             for backend in ctx.backends:
-                second = out / f"{backend}-{origin}-gradients.json"
-                ctx.cli("validate_adam_isolation", backend, "--gradients", first,
+                second = out / f"{backend}-{origin}-snapshot-replay.json"
+                ctx.cli("validate_adam_isolation", backend, "--snapshot", raw,
                         "--compare", first, "--output", second)
         for report_path in out.glob("*.json"):
             require(read(report_path).get("status") == "PASS", f"isolation failed: {report_path.name}")
@@ -352,7 +358,7 @@ def repair_status(mode, cases):
     entries = {case["name"]: case for case in cases}
     strict = entries.get("cuda-parity", {})
     original = strict.get("status", "NOT_RUN")
-    required = [entries.get(stage, {}).get("status", "NOT_RUN") for stage in REPAIR_STAGES]
+    required = [entries.get(stage, {}).get("status", "NOT_RUN") for stage in REPAIR_REQUIRED]
     if strict.get("failure_kind") != "strict_numerical":
         required.append(original)
     if "FAIL" in required:
@@ -432,14 +438,14 @@ def summarize(ctx):
             case["failure_kind"] = failures[case["name"]]
     policy = repair_status(ctx.mode, summary["cases"])
     if any(case["status"] == "FAIL" for case in summary["cases"]
-           if ":" in case["name"] and case["name"].partition(":")[0] in REPAIR_STAGES):
+           if ":" in case["name"] and case["name"].partition(":")[0] in REPAIR_REQUIRED):
         policy["methodology_status"] = "FAIL"
         policy["gpu_runtime_verified"] = False
     write(ctx.out / "report" / "repair-acceptance.json", {
         **policy, "source_revision": ctx.revision, "run_id": ctx.root.name,
         "original_strict_case": next(case for case in summary["cases"] if case["name"] == "cuda-parity"),
         "repair_cases": [case for case in summary["cases"]
-                         if case["name"].partition(":")[0] in REPAIR_STAGES],
+                         if case["name"].partition(":")[0] in REPAIR_REQUIRED],
     })
     for action in ("create", "verify"):
         subprocess.run([sys.executable, SCRIPTS / "generate_manifest.py", action,
