@@ -166,7 +166,11 @@ pub fn capture(dir: &Path, kind: BackendKind, checkpoint: &Path, path: &Path) ->
             return Err("invalid greedy logits".into());
         }
         let mut ranked: Vec<_> = logits.iter().copied().enumerate().collect();
-        ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        ranked.sort_by(|a, b| {
+            b.1.partial_cmp(&a.1)
+                .expect("finite logits")
+                .then(a.0.cmp(&b.0))
+        });
         let id = ranked[0].0 as u32;
         generated.push(id);
         margins.push(ranked[0].1 - ranked[1].1);

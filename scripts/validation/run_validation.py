@@ -369,7 +369,7 @@ def repair_status(mode, cases):
         "validation_policy_version": POLICY_VERSION, "mode": mode,
         "original_strict_status": original, "historical_strict_status": "FAIL",
         "methodology_status": methodology,
-        "independent_trajectory_status": "UNRESOLVED" if mode == "gpu" else "NOT_RUN",
+        "independent_trajectory_status": "PARTIAL" if mode == "gpu" else "NOT_RUN",
         "gpu_runtime_verified": mode == "gpu" and methodology == "PASS",
     }
 

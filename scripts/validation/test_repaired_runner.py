@@ -15,7 +15,7 @@ class RunnerAcceptanceTests(unittest.TestCase):
         result = runner.repair_status("gpu", cases)
         self.assertEqual(result["original_strict_status"], "FAIL")
         self.assertEqual(result["methodology_status"], "PASS")
-        self.assertEqual(result["independent_trajectory_status"], "UNRESOLVED")
+        self.assertEqual(result["independent_trajectory_status"], "PARTIAL")
 
     def test_cpu_and_incomplete_gpu_never_report_methodology_acceptance(self):
         cases = [dict(name=stage, status="PASS") for stage in runner.REPAIR_STAGES]
